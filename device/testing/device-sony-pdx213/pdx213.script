@@ -1,0 +1,48 @@
+# The command-mode panel can hold the initial frame. Compose Nura's packaged
+# logo at full opacity before the first refresh, without a fade from black.
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+center_x = Window.GetX() + Window.GetWidth() / 2;
+center_y = Window.GetY() + Window.GetHeight() / 2;
+
+fun logo_layer(file, depth)
+{
+    image = Image(file);
+    width = Window.GetWidth() / 3;
+    height = width * image.GetHeight() / image.GetWidth();
+    sprite = Sprite(image.Scale(width, height));
+    sprite.SetPosition(center_x - width / 2, center_y - height / 2, depth);
+    sprite.SetOpacity(1);
+    return sprite;
+}
+
+right = logo_layer("right.png", 0);
+top = logo_layer("top.png", 1);
+left = logo_layer("left.png", 2);
+
+message = Sprite();
+fun show_message(text)
+{
+    label = Image.Text(text, 0.85, 0.85, 0.85, 1, "Sans 24", "center");
+    message.SetImage(label);
+    message.SetPosition(center_x - label.GetWidth() / 2,
+                        Window.GetY() + Window.GetHeight() * 0.8, 3);
+    message.SetOpacity(1);
+}
+
+fun hide_message(text)
+{
+    message.SetOpacity(0);
+}
+
+fun update_status(status)
+{
+    if (status == "error" || status == "warning")
+        global.error = logo_layer("error.png", 4);
+    else
+        global.error = NULL;
+}
+
+Plymouth.SetDisplayMessageFunction(show_message);
+Plymouth.SetHideMessageFunction(hide_message);
+Plymouth.SetUpdateStatusFunction(update_status);

@@ -1,0 +1,24 @@
+Keep the initial brightness programmed by the panel's display-on sequence
+(0x119). Do not report a successful prepare as an error on the boot console.
+
+--- a/drivers/gpu/drm/panel/panel-samsung-sofef01.c
++++ b/drivers/gpu/drm/panel/panel-samsung-sofef01.c
+@@ -109,7 +109,7 @@
+ 	struct device *dev = &ctx->dsi->dev;
+ 	int ret;
+ 
+-	dev_err(dev, "%s\n", __func__);
++	dev_dbg(dev, "%s\n", __func__);
+ 
+ 	ret = regulator_enable(ctx->vddio);
+ 	if (ret < 0) {
+@@ -239,8 +239,8 @@
+ 	struct device *dev = &dsi->dev;
+ 	const struct backlight_properties props = {
+ 		.type = BACKLIGHT_RAW,
+-		.brightness = 100,
++		.brightness = 0x119,
+ 		.max_brightness = 1023,
+ 	};
+ 
+ 	return devm_backlight_device_register(dev, dev_name(dev), dev, dsi,

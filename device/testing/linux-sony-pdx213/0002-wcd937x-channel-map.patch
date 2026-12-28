@@ -1,0 +1,30 @@
+Subject: [PATCH] ASoC: wcd937x: limit static mapping to implemented channels
+
+The binding provides twelve TX entries, including DMIC7. The kernel
+driver implements eleven. Only consume entries present in the table.
+
+--- a/sound/soc/codecs/wcd937x-sdw.c
++++ b/sound/soc/codecs/wcd937x-sdw.c
+@@ -1004,14 +1004,20 @@
+ 		master_ch_mask_size = of_property_count_u8_elems(dev->of_node,
+ 								 "qcom,tx-channel-mapping");
+ 
+-		if (master_ch_mask_size)
++		/* Only populate channels implemented by this codec. */
++		master_ch_mask_size = min_t(int, master_ch_mask_size,
++					    ARRAY_SIZE(wcd937x_sdw_tx_ch_info));
++		if (master_ch_mask_size > 0)
+ 			ret = of_property_read_u8_array(dev->of_node, "qcom,tx-channel-mapping",
+ 							master_ch_mask, master_ch_mask_size);
+ 	} else {
+ 		master_ch_mask_size = of_property_count_u8_elems(dev->of_node,
+ 								 "qcom,rx-channel-mapping");
+ 
+-		if (master_ch_mask_size)
++		/* Only populate channels implemented by this codec. */
++		master_ch_mask_size = min_t(int, master_ch_mask_size,
++					    ARRAY_SIZE(wcd937x_sdw_rx_ch_info));
++		if (master_ch_mask_size > 0)
+ 			ret = of_property_read_u8_array(dev->of_node, "qcom,rx-channel-mapping",
+ 							master_ch_mask, master_ch_mask_size);
+ 	}

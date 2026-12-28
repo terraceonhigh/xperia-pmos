@@ -1,0 +1,44 @@
+# Based on Nura's modem/ta-service. Upstream there targets armv7 and OpenRC.
+pkgname=ta-service-pdx213
+pkgver=0_git20180925
+pkgrel=2
+pkgdesc="Sony Xperia 10 III read-only modem TA service"
+url="https://github.com/andersson/ta-service"
+arch="aarch64"
+license="BSD-3-Clause"
+makedepends="qmic qrtr-dev"
+subpackages="$pkgname-systemd"
+_commit="594fd47a92dd6a9fcb47e221537185510bc488b8"
+source="
+	https://github.com/andersson/ta-service/archive/$_commit/ta-service-$_commit.tar.gz
+	0001-check-ta-records-and-requests.patch
+	ta-service-pdx213.service
+	test-ta.c
+"
+builddir="$srcdir/ta-service-$_commit"
+
+build() {
+	make
+}
+
+check() {
+	${CC:-cc} -I. "$srcdir"/test-ta.c ta.c -o test-ta
+	./test-ta 2>test-ta.log
+	printf '%s\n' 'TA read rejected: record unavailable' \
+		'TA read rejected: record exceeds reply limit' | cmp - test-ta.log
+}
+
+package() {
+	make DESTDIR="$pkgdir" prefix=/usr install
+	local units="$pkgdir/usr/lib/systemd/system"
+	install -Dm644 "$srcdir"/ta-service-pdx213.service -t "$units/"
+	mkdir -p "$units/multi-user.target.wants"
+	ln -s ../ta-service-pdx213.service "$units/multi-user.target.wants/"
+}
+
+sha512sums="
+6e7e2420f321634e157483f7d06347a4a02d91c500cabdc8fe80b0f109dde8a2c2f9b30c36e82d5e5212c6f77f1570af3efe2fa0b88700093d52a319b3c76099  ta-service-594fd47a92dd6a9fcb47e221537185510bc488b8.tar.gz
+9d7c5c27eb5f0dfbfeb834120bf37b7899302d7d3865a63be195ae25abcd6f06243dd01e927387539f8bbb7cdacf48443731281cb32c0974a25e70617bf78029  0001-check-ta-records-and-requests.patch
+d10d54e3134c5d61dbe0a2e2c2b7d6632e7f7307e6fc85c261abcea07c7026c989fdecc50d510d21031b87dbfa04958daf7312d69d9905f1cecaca0c12d7f1c3  ta-service-pdx213.service
+0237d2bcff5ed20bcf0b1ade78f5e0ea2503a8648ad2bee5c4ea2fa2f07842ea3befa7c4661c020d4045d3fea3a572125941547a25ff356dd3387940c037971f  test-ta.c
+"

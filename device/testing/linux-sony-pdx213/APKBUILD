@@ -1,0 +1,118 @@
+# Based on Nura v26.12's linux-postmarketos-qcom-sm6350 package.
+maintainer="terrace <terraceonhigh@gmail.com>"
+_flavor="sony-pdx213"
+pkgname=linux-$_flavor
+pkgver=7.4
+pkgrel=16
+pkgdesc="Linux for the Sony Xperia 10 III"
+arch="aarch64"
+url="https://kernel.org"
+license="GPL-2.0-only"
+options="!strip !check !tracedeps pmb:cross-native pmb:kconfigcheck-community"
+makedepends="
+	bison clang clang-libclang elfutils-dev findutils flex installkernel linux-headers
+	lld llvm openssl-dev pahole perl python3 rust rust-bindgen rust-src rustfmt zstd
+"
+_sm6350="7.3.0-sm6350"
+_config="config-$_flavor.$arch"
+_board="sm6350-sony-xperia-lena-pdx213"
+source="
+	https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$pkgver.tar.xz
+	https://github.com/sm6350-mainline/linux/archive/v$_sm6350/linux-v$_sm6350.tar.gz
+	$_config
+	0001-arm64-dts-qcom-sm6350-sony-pdx213-enable-UFS.patch
+	0002-wcd937x-channel-map.patch
+	0003-sm6350-platform.patch
+	0004-pm7250b-vibrator.patch
+	0005-wcd937x-mode-indices.patch
+	0006-pm7250b-battery-status.patch
+	0007-pdx213-cpu-model.patch
+	0008-sofef01-startup.patch
+	0009-pdx213-panel-power.patch
+	0010-ov8856-lena.patch
+	0011-pdx213-camera-build.patch
+	0012-qrtr-service-recovery.patch
+	0013-glink-abort-before-rx-drain.patch
+	0014-pdx213-shared-tray-uim2.patch
+	0015-pdx213-rmtfs-guard-pages.patch
+	0016-wcd937x-class-h-window.patch
+	pdx213-camera.c
+	pdx213-camera.dtsi
+	pdx213-input.dtsi
+	pdx213-modem.dtsi
+	pdx213-audio.dtsi
+	pdx213-aw882xx.dtsi
+"
+builddir="$srcdir/linux-$pkgver"
+
+prepare() {
+	# The SM6350 fork still carries the panel, PM7250B charger and gauge,
+	# mono amplifier and board description missing from vanilla 7.4.
+	local donor="$srcdir/linux-$_sm6350"
+	local dts="arch/arm64/boot/dts/qcom"
+	cp "$donor/$dts/$_board.dts" "$donor/$dts/pm7250b.dtsi" "$dts/"
+	cp "$donor/drivers/gpu/drm/panel/panel-samsung-sofef01.c" drivers/gpu/drm/panel/
+	cp "$donor/drivers/power/supply/qcom_smbx.c" "$donor/drivers/power/supply/qcom_qg.c" drivers/power/supply/
+	cp -r "$donor/sound/soc/codecs/aw882xx" sound/soc/codecs/
+	cp "$donor/include/sound/aw882xx_afe.h" include/sound/
+	default_prepare
+
+	cp "$srcdir"/pdx213-camera.c drivers/media/i2c/
+	cp "$srcdir"/pdx213-*.dtsi "$dts/"
+	printf '\n#include "%s"\n' pdx213-input.dtsi pdx213-modem.dtsi pdx213-audio.dtsi pdx213-camera.dtsi >> "$dts/$_board.dts"
+	printf '#include "%s.dts"\n#include "pdx213-aw882xx.dtsi"\n' "$_board" > "$dts/$_board-aw882xx.dts"
+	printf '\ndtb-$(CONFIG_ARCH_QCOM) += %s-aw882xx.dtb\n' "$_board" >> "$dts/Makefile"
+
+	cp "$srcdir/$_config" .config
+	make ARCH=arm64 LLVM=1 olddefconfig
+	grep -qx 'CONFIG_ANDROID_BINDER_IPC_RUST=y' .config
+	grep -qx 'CONFIG_INPUT_PM8XXX_VIBRATOR=y' .config
+	grep -qx 'CONFIG_NFC_NXP_NCI_I2C=m' .config
+	grep -qx 'CONFIG_VIDEO_QCOM_CAMSS=m' .config
+	grep -qx 'CONFIG_VIDEO_OV8856=m' .config
+	grep -qx 'CONFIG_VIDEO_PDX213_CAMERA=m' .config
+}
+
+build() {
+	unset LDFLAGS
+	make ARCH=arm64 LLVM=1 KBUILD_BUILD_VERSION="$((pkgrel + 1))-$_flavor" \
+		Image.gz modules "qcom/$_board.dtb" "qcom/$_board-aw882xx.dtb"
+}
+
+package() {
+	install -Dm644 arch/arm64/boot/Image.gz "$pkgdir/boot/vmlinuz"
+	install -Dm644 arch/arm64/boot/dts/qcom/"$_board"*.dtb -t "$pkgdir/boot/dtbs/qcom/"
+	make ARCH=arm64 LLVM=1 modules_install INSTALL_MOD_STRIP=1 \
+		INSTALL_MOD_PATH="$pkgdir/usr"
+	unlink "$pkgdir"/usr/lib/modules/*/build
+	install -Dm644 include/config/kernel.release \
+		"$pkgdir/usr/share/kernel/$_flavor/kernel.release"
+}
+
+sha512sums="
+e6fd1cdff0375b1f35ebf37804619176f9160dddaf0f971f43ce549532bdb8eceb0f6df58cd9f6ae63f63d887b53c550220d21af5fdc33416a26becf87c9cfb1  linux-7.4.tar.xz
+4964390c5bb3304ffe957f439c6fc0507597dcca6868ebc7039a481fad479d8fa1f2f13eeb98bb65e70901ea53b7f5979381b53e74433326ae60cb5542b58572  linux-v7.3.0-sm6350.tar.gz
+76e22328387dd8ffa322c202173a65a855408fb2522b6ba75fb4c343d2c8749b50a0a1a71b5a159f53d121fa1da62be3cb1334ef5c45b5f77901fe3936e75e7f  config-sony-pdx213.aarch64
+508ae6fc36dc410d9be63c95ba2040f903b1e7a05b23827035eeb1a63fd27580c91c51fa9f48115863b00f7f4fe2d06ee3603192eb47c0bb1ee1c07bc117bc36  0001-arm64-dts-qcom-sm6350-sony-pdx213-enable-UFS.patch
+aba34a1829112b6f1dba574727172440fb66d66f5a2134378b6fe17044addc0370499499730ab3587654b93ebfb147f69e4d9a1ae4e1650c96d8abac838c1cfb  0002-wcd937x-channel-map.patch
+1e454c2fc0e8252911595f879fc8d2f3ea14f703738ef327d64546c6ccafa56202a4a063cfd6c7975c9995729008fa7d67e7c18508e98c4fe6b3f1e0abaa9203  0003-sm6350-platform.patch
+68ecd66044332d2fdfb8ff2e4764df7e3f8a7e164f1089d81b646cb3d7c0f2439925975687082a153dc87a523e2f7e0876072cbcf26ae05762639ccec6136771  0004-pm7250b-vibrator.patch
+b25807783c6eaab8eaf0972b0cff51cb51849398169050989108ce2cc526c5a95d6231081189a0798ad5094b7d17de84491c2cdccff2e323340549a836b2dea2  0005-wcd937x-mode-indices.patch
+6d03cb612aa74c333ff194205038eeac814f862467a316e067eac0c8e18382606ff85c9ddb668c4333a9ef5e570ba31ab661d387552a1605e798c00cae38ef08  0006-pm7250b-battery-status.patch
+0324c3a056bb2c2520548ab7bd233e64446268119643714749d881f940496a0d674f88841229212e86a2a03fa3f4f4f05a5ac8bcce2f84f6cbd03c0237124dba  0007-pdx213-cpu-model.patch
+ef4e29c7c52d587c04a43ed4a46abab3a26f7cbbef86db7a239776e83f489433b81bae647801a559a58318ba7ed26d068cd661aa5d11b4bbbd3158f04a09e2f6  0008-sofef01-startup.patch
+95be54c5bee818b301c3a6b4eb2b97831e845d381d9aa27f3758bac7c9111f9c310630d798fec75f8c93860d967895b96f86a12b4a83c782489441c61053db39  0009-pdx213-panel-power.patch
+6a0f7f601cb7effb61de6bc4db298107283677ae5ce921393196a6d0200fbd298068e261cd3166ca3a4145352afdf378f9cc8d039e79bdf3c0c2d55fee70ac52  0010-ov8856-lena.patch
+bdbcac5275f07b4ae95be943ed6ca99446178af53a3057ee694b0b67e19a7e74d7594e5aa64fccbf2116848db544e3f0132b3f2f734d17e61b78396c99385aa0  0011-pdx213-camera-build.patch
+4c1d09de224fdc53f3b5bbba06bef8cbf06a595e7de88ba98c2bd75655ce996afc8a46d8d64ee9f73247f1035712b83fe9a154fa30e35d7c23c4caa2aa4bd0d6  0012-qrtr-service-recovery.patch
+bffc7d0b2d1606bd42e202a3b4c00759d8b9045493fa074a25c527b48bbc5bb84493dd607d4a3f199c50cd3a895a6fe55b0e8e221d285b4999a683b07d67965d  0013-glink-abort-before-rx-drain.patch
+66ea841966284ad1cb8d79a3edbd646d738a14878b21ec2d421fba1c35740fd1ca6d3aff64921e5857308c3354f5c77a3a76ccbad84cf8afd252503316741d1c  0014-pdx213-shared-tray-uim2.patch
+a7bbf25874c977ef1b5e5a408cea5c299fcdb009ea7a26e07071c814ef8288efbb7b2d5e7ef1ca58a4e8b2ea7d26e3c04ffb412691a8db00784def6ff74b80f5  0015-pdx213-rmtfs-guard-pages.patch
+d7f6d32677247b510fe28e9a8802fada139ab71db567378cfdc880a9728ae954bd1df4e4632ad5bf235270bf45cdaf00768d17460368cd7dc24f2540a58ff461  0016-wcd937x-class-h-window.patch
+4987b0debc5aea7538953f550412ede95081060103cd1a7fac055e5aa8f124e61ca59cabd6f0c077c153e4b66391c77a8f1624ad9c4943aa541cf0e42d3c1a4c  pdx213-camera.c
+fa19984a7531264dc620a22c408e9b1544018ca26879490244f374b852b41ae003bb8730c1c175d658d744a29a6b40cc5f56f0951388bf988d404baf81685f58  pdx213-camera.dtsi
+b39c416cb3f6fe5becab7fc461dddf19b079a1c7a159f7e2f026f57c6f534136e0981d180d5a0f870d538cff53f9d58791da1345e3ec8fab905df73718240408  pdx213-input.dtsi
+5200be81a833bc0a4466d83dc2769c24fe75c2a25883d7cb85c67ea1e17de1239a05fc82e0185c822a6ea89281f392714451ba59c2413ecef8cafbf904dac82a  pdx213-modem.dtsi
+549289fb49e229e88dae93c28ae17e5dacb825e32b9bd161be296a16e5d70b51c8b8da17bca92b2c36d9b35a621e93b34abb9717a29adf4001f1831839cf48b8  pdx213-audio.dtsi
+8049a8b82d556353956406ee0327be6f996d3433d60b94af6c4e54c889ff48dde0edecd95371b580ad0027e7cb007bc61af6c91a30203e95789b6852024e8f20  pdx213-aw882xx.dtsi
+"

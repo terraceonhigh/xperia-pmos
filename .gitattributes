@@ -1,0 +1,14 @@
+# Linux package inputs must match their SHA-512 digests on Windows and WSL.
+* text=auto
+*.md text eol=lf
+.gitattributes text eol=lf
+.gitignore text eol=lf
+/device/** text eol=lf
+/modem/** text eol=lf
+/scripts/** text eol=lf
+/tests/** text eol=lf
+# A unified diff can end on a blank context line prefixed by a space.
+*.patch text eol=lf whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
+*.tar -text
+*.img -text
+*.zip -text

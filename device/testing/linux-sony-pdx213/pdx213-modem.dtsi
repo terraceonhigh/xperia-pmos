@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+/* Board A shares the second SIM slot with microSD. */
+&sdhc_2 {
+	sony,uim2-detect-gpios = <&tlmm 51 GPIO_ACTIVE_HIGH>;
+};
+
+&mpss {
+	glink-edge {
+		/* Match the receive buffers on Sony's Lena IPCRTR channel. */
+		qrtr {
+			qcom,glink-channels = "IPCRTR";
+			qcom,intents = <2048 5>, <8192 3>, <17408 2>;
+		};
+	};
+};

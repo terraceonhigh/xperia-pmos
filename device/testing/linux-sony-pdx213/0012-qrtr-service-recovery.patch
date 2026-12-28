@@ -1,0 +1,102 @@
+Keep QRTR service discovery usable during modem startup and recovery.
+
+A transient transport error for a single NEW_SERVER packet should not discard all
+later local services. Report the first error to the caller. The existing
+HELLO replay handles a peer that announced itself before local readiness.
+Use the same delayed retry for transient allocation and queue errors.
+Keep the failed service, peer and errno visible without logging payloads.
+
+--- a/net/qrtr/af_qrtr.c
++++ b/net/qrtr/af_qrtr.c
+@@ -400,5 +400,6 @@
+ 		qrtr_tx_flow_failed(node, to->sq_node, to->sq_port);
+ 
+-	if (rc == -EAGAIN && type == QRTR_TYPE_HELLO)
++	if (type == QRTR_TYPE_HELLO &&
++	    (rc == -EAGAIN || rc == -ENOMEM || rc == -ENOSPC || rc == -EBUSY))
+ 		schedule_delayed_work(&node->say_hello, msecs_to_jiffies(100));
+ 
+--- a/net/qrtr/ns.c
++++ b/net/qrtr/ns.c
+@@ -219,4 +219,5 @@
+ 	struct qrtr_node *node;
+ 	unsigned long index;
++	int first_err = 0;
+ 	int ret;
+ 
+@@ -228,13 +229,18 @@
+ 	xa_for_each(&node->servers, index, srv) {
+ 		ret = service_announce_new(sq, srv);
+-		if (ret < 0) {
+-			if (ret == -ENODEV)
+-				continue;
+-
+-			pr_err("failed to announce new service\n");
+-			return ret;
+-		}
+-	}
+-	return 0;
++		if (ret >= 0)
++			continue;
++
++		if (ret == -ENODEV)
++			break;
++		pr_err_ratelimited("qrtr: announce service %u to node %u failed: %d\n",
++				   srv->service, sq->sq_node, ret);
++		if (!first_err)
++			first_err = ret;
++		if (ret != -EAGAIN && ret != -ENOMEM && ret != -EBUSY &&
++		    ret != -ENOSPC && ret != -ENOBUFS)
++			break;
++	}
++	return first_err;
+ }
+ 
+@@ -491,5 +497,6 @@
+ 		ret = service_announce_new(&qrtr_ns.bcast_sq, srv);
+ 		if (ret < 0)
+-			pr_err("failed to announce new service\n");
++			pr_err_ratelimited("qrtr: broadcast service %u failed: %d\n",
++					   srv->service, ret);
+ 	}
+ 
+--- a/drivers/remoteproc/qcom_q6v5_pas.c
++++ b/drivers/remoteproc/qcom_q6v5_pas.c
+@@ -441,5 +441,9 @@
+ 		dev_err(pas->dev, "timed out on wait\n");
+ 
++	if (rproc->state == RPROC_CRASHED)
++		dev_info(pas->dev, "recovery: requesting PAS shutdown\n");
+ 	ret = qcom_pas_shutdown(pas->pas_id);
++	if (rproc->state == RPROC_CRASHED)
++		dev_info(pas->dev, "recovery: PAS shutdown returned %d\n", ret);
+ 	if (ret && pas->decrypt_shutdown)
+ 		ret = qcom_pas_shutdown_poll_decrypt(pas);
+--- a/drivers/remoteproc/remoteproc_core.c
++++ b/drivers/remoteproc/remoteproc_core.c
+@@ -1691,4 +1691,6 @@
+ 	/* Stop any subdevices for the remote processor */
+ 	rproc_stop_subdevices(rproc, crashed);
++	if (crashed)
++		dev_info(dev, "recovery: subdevices stopped\n");
+ 
+ 	/* the installed resource table is no longer accessible */
+@@ -1707,4 +1709,6 @@
+ 	}
+ 
++	if (crashed)
++		dev_info(dev, "recovery: unpreparing subdevices\n");
+ 	rproc_unprepare_subdevices(rproc);
+ 
+@@ -1790,4 +1794,5 @@
+ 	/* generate coredump */
+ 	rproc->ops->coredump(rproc);
++	dev_info(dev, "recovery: requesting firmware\n");
+ 
+ 	/* load firmware */
+@@ -1799,4 +1804,5 @@
+ 
+ 	/* boot the remote processor up again */
++	dev_info(dev, "recovery: restarting firmware\n");
+ 	ret = rproc_start(rproc, firmware_p);
+ 

@@ -1,0 +1,30 @@
+pkgname=hexagonrpcd-sony-pdx213
+pkgver=0.4.0
+pkgrel=0
+pkgdesc="FastRPC sensor daemon with Xperia 10 III registry version access"
+url="https://github.com/linux-msm/hexagonrpc"
+license="GPL-3.0-or-later"
+arch="aarch64"
+options="!check"
+depends="hexagonrpcd~$pkgver"
+makedepends="hexagonrpcd linux-headers"
+source="
+	hexagonrpc-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz
+	0001-map-sensor-registry-version.patch
+"
+builddir="$srcdir/hexagonrpc-$pkgver"
+
+build() {
+	# Reuse Alpine's libhexagonrpc and service units. Only sensorspd needs this map.
+	${CC:-cc} $CPPFLAGS $CFLAGS -Iinclude -o pdx213-sensors \
+		hexagonrpcd/*.c $LDFLAGS -lhexagonrpc
+}
+
+package() {
+	install -Dm755 pdx213-sensors "$pkgdir/usr/libexec/pdx213-sensors"
+}
+
+sha512sums="
+18ebe4beeed97018243bec5043b8395c07c76f1174085e41a32648fd481485076fefffa091700ca1f72163687405456e5537aa538bc4f08fecacb3f83e3a82d8  hexagonrpc-0.4.0.tar.gz
+f335ac0dd561f135993fdd12e8f61f3dbcbc08b28a8ed6fec0b84607465f07d653cd691f84f699dc3135042f3b79d3571d1d23ad284943de525580c61e72eed1  0001-map-sensor-registry-version.patch
+"

@@ -1,0 +1,16 @@
+The Sony ADSP checks this sibling of the registry directory before
+using the calibration. Expose only the version file on the same read-only
+firmware-loader mount, keeping the rest of persist outside the RPC map.
+
+--- a/hexagonrpcd/rpcd_builder.c
++++ b/hexagonrpcd/rpcd_builder.c
+@@ -162,7 +162,8 @@
+ 	 */
+ 	persist_dir = hfs_mkdir("persist", 1,
+ 				hfs_mkdir("sensors", 1,
+-					hfs_mkdir("registry", 1,
++					hfs_mkdir("registry", 2,
++						hfs_map("sns_reg_version", "/run/msm-firmware-loader/mnt/persist-fastrpc/sensors/registry/sns_reg_version"),
+ 						hfs_map("registry", sns_reg)
+ 					)
+ 				)

@@ -1,0 +1,218 @@
+Use the OV8856 telephoto sensor on the Xperia 10 III (Lena).
+
+Lena supplies a 24 MHz external clock. Reuse Linux's existing 3264x2448
+mode, which resets the sensor and programs the PLL for a 360 MHz link.
+Advertise only that mode and skip the 19.2 MHz PLL preamble. Sequence
+the shared camera rails, active-low reset and MCLK as on the Sony board.
+Leave the existing 19.2 MHz two- and four-lane paths unchanged.
+
+---
+diff --git a/drivers/media/i2c/ov8856.c b/drivers/media/i2c/ov8856.c
+--- a/drivers/media/i2c/ov8856.c
++++ b/drivers/media/i2c/ov8856.c
+@@ -21,6 +21,7 @@
+ 
+ #define OV8856_SCLK			144000000ULL
+ #define OV8856_XVCLK_19_2		19200000
++#define OV8856_XVCLK_24			24000000
+ #define OV8856_DATA_LANES		4
+ #define OV8856_RGB_DEPTH		10
+ 
+@@ -1446,6 +1447,7 @@
+ 
+ 	const struct ov8856_lane_cfg *priv_lane;
+ 	u8 modes_size;
++	u8 num_link_freqs;
+ 
+ 	/* True if the device has been identified */
+ 	bool identified;
+@@ -1589,6 +1591,29 @@
+ 		}}
+ };
+ 
++/*
++ * The 3264x2448 table starts with a software reset and sets the PLL
++ * for a 24 MHz input itself. Leave link_freq_configs empty to skip
++ * the separate 19.2 MHz PLL sequence.
++ */
++static const struct ov8856_lane_cfg lane_cfg_4_24mhz = {
++	.link_freq_menu_items = { 360000000 },
++	.supported_modes = {{
++		.width = 3264,
++		.height = 2448,
++		.hts = 1932,
++		.vts_def = 2482,
++		.vts_min = 2482,
++		.reg_list = {
++			.num_of_regs = ARRAY_SIZE(lane_4_mode_3264x2448),
++			.regs = lane_4_mode_3264x2448,
++		},
++		.link_freq_index = 0,
++		.data_lanes = 4,
++		.default_mbus_index = OV8856_MEDIA_BUS_FMT_SBGGR10_1X10,
++	}},
++};
++
+ static unsigned int ov8856_modes_num(const struct ov8856 *ov8856)
+ {
+ 	unsigned int i, count = 0;
+@@ -1901,9 +1926,7 @@
+ 	ctrl_hdlr->lock = &ov8856->mutex;
+ 	ov8856->link_freq = v4l2_ctrl_new_int_menu(ctrl_hdlr, &ov8856_ctrl_ops,
+ 					   V4L2_CID_LINK_FREQ,
+-					   ARRAY_SIZE
+-					   (ov8856->priv_lane->link_freq_menu_items)
+-					   - 1,
++					   ov8856->num_link_freqs - 1,
+ 					   0, ov8856->priv_lane->link_freq_menu_items);
+ 	if (ov8856->link_freq)
+ 		ov8856->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
+@@ -2076,11 +2099,51 @@
+ 	return ret;
+ }
+ 
++/*
++ * The Xperia 10 III's telephoto module releases XSHUTDOWN before
++ * starting MCLK. The supply array is in VIO, VANA, VDIG order.
++ */
++static int ov8856_power_on_24mhz(struct ov8856 *ov8856)
++{
++	unsigned int i;
++	int ret;
++
++	for (i = 0; i < ARRAY_SIZE(ov8856->supplies); i++) {
++		ret = regulator_enable(ov8856->supplies[i].consumer);
++		if (ret)
++			goto disable_supplies;
++	}
++
++	/* Reset is asserted at probe and on every power-down. */
++	usleep_range(5000, 6000);
++	ret = gpiod_set_value_cansleep(ov8856->reset_gpio, 0);
++	if (ret)
++		goto disable_supplies;
++	usleep_range(10000, 11000);
++
++	ret = clk_prepare_enable(ov8856->xvclk);
++	if (ret) {
++		gpiod_set_value_cansleep(ov8856->reset_gpio, 1);
++		usleep_range(1000, 2000);
++		goto disable_supplies;
++	}
++	usleep_range(10000, 11000);
++
++	return 0;
++
++disable_supplies:
++	regulator_bulk_disable(i, ov8856->supplies);
++	return ret;
++}
++
+ static int ov8856_power_on(struct device *dev)
+ {
+ 	struct v4l2_subdev *sd = dev_get_drvdata(dev);
+ 	struct ov8856 *ov8856 = to_ov8856(sd);
+ 	int ret;
++
++	if (ov8856->priv_lane == &lane_cfg_4_24mhz)
++		return ov8856_power_on_24mhz(ov8856);
+ 
+ 	ret = clk_prepare_enable(ov8856->xvclk);
+ 	if (ret < 0) {
+@@ -2116,6 +2179,16 @@
+ {
+ 	struct v4l2_subdev *sd = dev_get_drvdata(dev);
+ 	struct ov8856 *ov8856 = to_ov8856(sd);
++
++	if (ov8856->priv_lane == &lane_cfg_4_24mhz) {
++		clk_disable_unprepare(ov8856->xvclk);
++		/* One millisecond for clock stop and one with reset high. */
++		usleep_range(2000, 3000);
++		gpiod_set_value_cansleep(ov8856->reset_gpio, 1);
++		usleep_range(1000, 2000);
++		return regulator_bulk_disable(ARRAY_SIZE(ov8856->supplies),
++					      ov8856->supplies);
++	}
+ 
+ 	gpiod_set_value_cansleep(ov8856->reset_gpio, 1);
+ 	regulator_bulk_disable(ARRAY_SIZE(ov8856_supply_names),
+@@ -2284,12 +2357,16 @@
+ 				     "could not get xvclk clock\n");
+ 
+ 	xvclk_rate = clk_get_rate(ov8856->xvclk);
+-	if (xvclk_rate != OV8856_XVCLK_19_2)
+-		dev_warn(dev, "external clock rate %u is unsupported",
+-			 xvclk_rate);
+-
+-	ov8856->reset_gpio = devm_gpiod_get_optional(dev, "reset",
+-						     GPIOD_OUT_LOW);
++	if (xvclk_rate == OV8856_XVCLK_24) {
++		ov8856->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
++	} else {
++		if (xvclk_rate != OV8856_XVCLK_19_2)
++			dev_warn(dev, "external clock rate %u is unsupported",
++				 xvclk_rate);
++
++		ov8856->reset_gpio = devm_gpiod_get_optional(dev, "reset",
++							     GPIOD_OUT_LOW);
++	}
+ 	if (IS_ERR(ov8856->reset_gpio))
+ 		return PTR_ERR(ov8856->reset_gpio);
+ 
+@@ -2322,10 +2399,22 @@
+ 	dev_dbg(dev, "Using %u data lanes\n",
+ 		bus_cfg.bus.mipi_csi2.num_data_lanes);
+ 
+-	if (bus_cfg.bus.mipi_csi2.num_data_lanes == 2)
+-		ov8856->priv_lane = &lane_cfg_2;
+-	else
+-		ov8856->priv_lane = &lane_cfg_4;
++	if (xvclk_rate == OV8856_XVCLK_24) {
++		if (bus_cfg.bus.mipi_csi2.num_data_lanes != 4) {
++			dev_err(dev, "24 MHz operation requires four data lanes\n");
++			ret = -EINVAL;
++			goto check_hwcfg_error;
++		}
++		ov8856->priv_lane = &lane_cfg_4_24mhz;
++		ov8856->num_link_freqs = 1;
++	} else {
++		if (bus_cfg.bus.mipi_csi2.num_data_lanes == 2)
++			ov8856->priv_lane = &lane_cfg_2;
++		else
++			ov8856->priv_lane = &lane_cfg_4;
++		ov8856->num_link_freqs =
++			ARRAY_SIZE(ov8856->priv_lane->link_freq_menu_items);
++	}
+ 
+ 	ov8856->modes_size = ov8856_modes_num(ov8856);
+ 
+@@ -2335,7 +2424,7 @@
+ 		goto check_hwcfg_error;
+ 	}
+ 
+-	for (i = 0; i < ARRAY_SIZE(ov8856->priv_lane->link_freq_menu_items); i++) {
++	for (i = 0; i < ov8856->num_link_freqs; i++) {
+ 		for (j = 0; j < bus_cfg.nr_of_link_frequencies; j++) {
+ 			if (ov8856->priv_lane->link_freq_menu_items[i] ==
+ 			    bus_cfg.link_frequencies[j])
+@@ -2367,7 +2456,9 @@
+ 	pm_runtime_disable(ov8856->dev);
+ 	mutex_destroy(&ov8856->mutex);
+ 
+-	ov8856_power_off(ov8856->dev);
++	if (ov8856->priv_lane != &lane_cfg_4_24mhz ||
++	    !pm_runtime_status_suspended(ov8856->dev))
++		ov8856_power_off(ov8856->dev);
+ }
+ 
+ static int ov8856_probe(struct i2c_client *client)
+@@ -2446,7 +2537,8 @@
+ 	mutex_destroy(&ov8856->mutex);
+ 
+ probe_power_off:
+-	ov8856_power_off(ov8856->dev);
++	if (full_power || ov8856->priv_lane != &lane_cfg_4_24mhz)
++		ov8856_power_off(ov8856->dev);
+ 
+ 	return ret;
+ }

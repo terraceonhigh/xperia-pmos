@@ -1,0 +1,150 @@
+Check record and reply sizes. Limit TA reads to the modem on QRTR node 0.
+Report rejected reads without exposing unit identifiers, lengths or contents.
+
+--- a/main.c
++++ b/main.c
+@@ -30,4 +30,5 @@
+  */
+ #include <sys/types.h>
++#include <sys/select.h>
+ #include <sys/socket.h>
+ #include <stdio.h>
+@@ -131,7 +132,5 @@
+ 	} else {
+-		buf = ta_get(req.unit, &size);
+-
+-		/* XXX: Not sure what to do beyond SMD's maximum of 4k */
+-		if (size > 4096) {
++		buf = ta_get_for_read(req.unit, &size);
++		if (!buf) {
+ 			resp.result = 1;
+ 		} else {
+@@ -295,8 +294,11 @@
+ 	} else {
+-		buf = ta_get(req.unit, &size);
+-
+-		resp.result = 0;
+-		resp.data_len = size;
+-		memcpy(resp.data, buf, size);
++		buf = ta_get_for_read(req.unit, &size);
++		if (!buf) {
++			resp.result = 1;
++		} else {
++			resp.result = 0;
++			resp.data_len = size;
++			memcpy(resp.data, buf, size);
++		}
+ 	}
+ 
+@@ -473,4 +475,8 @@
+ 				return ret;
+ 			}
++
++			/* Only service the remote modem, never the local QRTR node. */
++			if (pkt.type != QRTR_TYPE_DATA || pkt.node != 0)
++				continue;
+ 
+ 			switch (i) {
+--- a/ta.c
++++ b/ta.c
+@@ -34,4 +34,5 @@
+ #include <string.h>
+ #include <stdint.h>
++#include <time.h>
+ #include <unistd.h>
+ 
+@@ -65,15 +66,22 @@
+ static struct unit *units;
+ 
+-static void ta_parse_block(void *ptr)
++static void ta_parse_block(uint8_t *ptr, size_t remaining)
+ {
+ 	struct phys_unit *phys_unit;
+ 	struct unit *unit;
+ 
+-	for (;;) {
+-		phys_unit = ptr;
+-		if (phys_unit->magic != TA_MAGIC)
++	while (remaining >= sizeof(*phys_unit)) {
++		phys_unit = (struct phys_unit *)ptr;
++		if (phys_unit->magic != TA_MAGIC ||
++		    phys_unit->len > remaining - sizeof(*phys_unit))
++			break;
++
++		size_t record = sizeof(*phys_unit) + ((phys_unit->len + 3) & ~3U);
++		if (record > remaining)
+ 			break;
+ 
+ 		unit = malloc(sizeof(struct unit) + phys_unit->len);
++		if (!unit)
++			exit(1);
+ 		unit->id = phys_unit->id;
+ 		unit->len = phys_unit->len;
+@@ -83,5 +91,6 @@
+ 		units = unit;
+ 
+-		ptr += sizeof(struct phys_unit) + ((phys_unit->len + 3) & ~3);
++		ptr += record;
++		remaining -= record;
+ 	}
+ }
+@@ -115,10 +124,11 @@
+ 		if (phys_block->magic == TA_MAGIC) {
+ 			n = pread(fd, mem, TA_BLOCK_SIZE, offset);
+-			if (n < 0) {
++			if (n != TA_BLOCK_SIZE) {
+ 				fprintf(stderr, "failed to read ta phys_block");
+ 				exit(1);
+ 			}
+ 
+-			ta_parse_block(mem + sizeof(struct phys_block));
++			ta_parse_block((uint8_t *)mem + sizeof(*phys_block),
++				       n - sizeof(*phys_block));
+ 
+ 			break;
+@@ -129,6 +139,6 @@
+ 	free(mem);
+ 
+-	return 0;
++	return units ? 0 : -1;
+ }
+ 
+ void *ta_get(unsigned id, size_t *len)
+@@ -145,6 +155,27 @@
+ 	return NULL;
+ }
+ 
++void *ta_get_for_read(unsigned id, size_t *len)
++{
++	static time_t next_missing, next_oversize;
++	struct timespec now;
++	void *buf = ta_get(id, len);
++
++	/* Keep the existing TA227/TA228 reply limit. */
++	if (buf && *len <= 4096)
++		return buf;
++
++	/* At most one message per reason per minute in the service loop. */
++	time_t *next = buf ? &next_oversize : &next_missing;
++	if (!clock_gettime(CLOCK_MONOTONIC, &now) && now.tv_sec >= *next) {
++		*next = now.tv_sec + 60;
++		fputs(buf ? "TA read rejected: record exceeds reply limit\n" :
++			    "TA read rejected: record unavailable\n", stderr);
++	}
++
++	return NULL;
++}
++
+ int ta_get_next(int id, size_t *len)
+ {
+ 	struct unit *unit;
+--- a/ta.h
++++ b/ta.h
+@@ -33,6 +33,7 @@
+ 
+ int ta_load(const char *path);
+ void *ta_get(unsigned id, size_t *len);
++void *ta_get_for_read(unsigned id, size_t *len);
+ int ta_get_next(int id, size_t *len);
+ 
+ #endif

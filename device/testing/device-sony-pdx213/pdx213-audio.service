@@ -1,0 +1,13 @@
+[Unit]
+Description=Initialize Xperia receiver playback after PulseAudio profile changes
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+
+[Service]
+ExecStart=/usr/libexec/pdx213-audio
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,182 @@
+maintainer="terrace <terraceonhigh@gmail.com>"
+pkgname=device-sony-pdx213
+pkgdesc="Sony Xperia 10 III"
+pkgver=2
+pkgrel=19
+url="https://nura.eco"
+license="MIT"
+arch="aarch64"
+options="!check !archcheck"
+depends="
+	alsa-ucm-conf
+	android-tools-mkbootimg
+	firmware-qcom-adreno-a630-sqe
+	firmware-sony-pdx213
+	hexagonrpcd-sony-pdx213
+	linux-firmware-ath10k
+	linux-sony-pdx213
+	make-dynpart-mappings
+	msm-firmware-loader
+	msm-firmware-loader-hexagonrpcd
+	neard
+	networkmanager-cli
+	postmarketos-base
+	postmarketos-plymouth-themes
+	qmi-utils
+	soc-qcom
+	soc-qcom-modem
+	soc-qcom-qbootctl
+	ta-service-pdx213
+"
+makedepends="devicepkg-dev"
+subpackages="$pkgname-systemd $pkgname-phosh:phosh $pkgname-devtools-systemd:devtools"
+source="
+	deviceinfo
+	kernel-cmdline.conf
+	modules-initfs
+	30-pdx213-gpu.files
+	10-pdx213-splash.sh
+	30-pdx213-plymouth.sh
+	pdx213.plymouth
+	pdx213.script
+	30-pdx213-greeter.conf
+	HiFi.conf
+	Codec.conf
+	VoiceCall.conf
+	Amplifier.conf
+	Earpiece.conf
+	Enhanced.conf
+	pdx213.conf
+	pdx213-audio.sh
+	pdx213-audio.service
+	pdx213-feedback.json
+	pdx213-button.py
+	pdx213-button.desktop
+	pdx213-button-default.service
+	pdx213-sound.py
+	pdx213-sound.desktop
+	pdx213-firmware.sh
+	20-pdx213-rmtfs.conf
+	20-pdx213.conf
+	75-pdx213-fastrpc.rules
+	20-pdx213-sensors.conf
+	pdx213-sensors.sh
+	30-pdx213.conf
+	pdx213-usb-serial.sh
+	30-pdx213-console.conf
+	30-pdx213-usb.conf
+	20-pdx213-display.sh
+	pdx213-check.sh
+	30-pdx213-journal.conf
+"
+
+build() {
+	devicepkg_build "$startdir" "$pkgname"
+}
+
+package() {
+	devicepkg_package "$startdir" "$pkgname"
+	install -Dm644 "$srcdir"/30-pdx213-gpu.files -t "$pkgdir/usr/share/mkinitfs/files/"
+	install -Dm755 "$srcdir"/10-pdx213-splash.sh -t "$pkgdir/usr/share/mkinitfs/hooks/"
+	install -Dm755 "$srcdir"/30-pdx213-plymouth.sh -t "$pkgdir/usr/share/mkinitfs/hooks-cleanup/"
+	install -Dm644 "$srcdir"/pdx213.plymouth "$srcdir"/pdx213.script \
+		-t "$pkgdir/usr/share/plymouth/themes/pdx213/"
+
+	local ucm="$pkgdir/usr/share/alsa/ucm2"
+	install -Dm644 "$srcdir"/HiFi.conf "$srcdir"/pdx213.conf "$srcdir"/Amplifier.conf \
+		"$srcdir"/Codec.conf "$srcdir"/VoiceCall.conf \
+		"$srcdir"/Earpiece.conf "$srcdir"/Enhanced.conf -t "$ucm/Sony/pdx213/"
+	mkdir -p "$ucm/conf.d/sm8250"
+	ln -s ../../Sony/pdx213/pdx213.conf "$ucm/conf.d/sm8250/Sony Xperia 10 III.conf"
+	install -Dm644 "$srcdir"/pdx213-feedback.json "$pkgdir/usr/share/feedbackd/themes/sony,pdx213.json"
+
+	install -Dm755 "$srcdir"/pdx213-firmware.sh "$pkgdir/usr/libexec/pdx213-firmware"
+	local units="$pkgdir/usr/lib/systemd/system"
+	install -Dm644 "$srcdir"/20-pdx213-rmtfs.conf -t "$units/rmtfs.service.d/"
+	install -Dm644 "$srcdir"/20-pdx213.conf \
+		-t "$pkgdir/usr/lib/systemd/system/msm-firmware-loader.service.d/"
+	install -Dm644 "$srcdir"/75-pdx213-fastrpc.rules -t "$pkgdir/usr/lib/udev/rules.d/"
+	install -Dm644 "$srcdir"/20-pdx213-sensors.conf \
+		-t "$pkgdir/usr/lib/systemd/system/iio-sensor-proxy.service.d/"
+	install -Dm755 "$srcdir"/pdx213-sensors.sh "$pkgdir/usr/libexec/pdx213-sensor-setup"
+	install -Dm644 "$srcdir"/30-pdx213.conf \
+		-t "$pkgdir/usr/lib/systemd/system/hexagonrpcd-adsp-sensorspd.service.d/"
+}
+
+phosh() {
+	pkgdesc="Xperia side button and sound settings for Phosh"
+	install_if="$pkgname=$pkgver-r$pkgrel phosh"
+	depends="gnome-settings-daemon gtk+3.0 gtk4.0 libadwaita pulseaudio-utils py3-gobject3 python3"
+	install -Dm755 "$srcdir"/pdx213-button.py "$subpkgdir/usr/bin/pdx213-button"
+	install -Dm755 "$srcdir"/pdx213-audio.sh "$subpkgdir/usr/libexec/pdx213-audio"
+	local units="$subpkgdir/usr/lib/systemd/user"
+	install -Dm644 "$srcdir"/pdx213-audio.service -t "$units/"
+	mkdir -p "$units/graphical-session.target.wants"
+	ln -s ../pdx213-audio.service "$units/graphical-session.target.wants/"
+	install -Dm644 "$srcdir"/pdx213-button-default.service -t "$units/"
+	ln -s ../pdx213-button-default.service "$units/graphical-session.target.wants/"
+	install -Dm644 "$srcdir"/pdx213-button.desktop -t "$subpkgdir/usr/share/applications/"
+	install -Dm644 "$srcdir"/30-pdx213-greeter.conf \
+		-t "$subpkgdir/usr/lib/systemd/system/greetd.service.d/"
+	if grep -q 'pdx213-aw882xx"' "$srcdir"/deviceinfo; then
+		install -Dm755 "$srcdir"/pdx213-sound.py "$subpkgdir/usr/bin/pdx213-sound"
+		install -Dm644 "$srcdir"/pdx213-sound.desktop -t "$subpkgdir/usr/share/applications/"
+	fi
+}
+
+devtools() {
+	pkgdesc="Xperia 10 III USB serial console and diagnostics"
+	depends="$pkgname=$pkgver-r$pkgrel alsa-utils libcamera-tools qrtr systemd v4l-utils"
+	# Explicit opt-in only. Do not let the systemd split install this automatically.
+	local units="$subpkgdir/usr/lib/systemd/system"
+	install -Dm755 "$srcdir"/20-pdx213-display.sh -t "$subpkgdir/usr/share/mkinitfs/hooks-cleanup/"
+	install -Dm755 "$srcdir"/pdx213-check.sh "$subpkgdir/usr/bin/pdx213-check"
+	install -Dm755 "$srcdir"/pdx213-usb-serial.sh "$subpkgdir/usr/libexec/pdx213-usb-serial"
+	install -Dm644 "$srcdir"/30-pdx213-usb.conf -t "$units/usb-signaller.service.d/"
+	install -Dm644 "$srcdir"/30-pdx213-journal.conf -t "$subpkgdir/usr/lib/systemd/journald.conf.d/"
+	local mode
+	for mode in developer tethering mtp; do
+		install -Dm644 "$srcdir"/30-pdx213-console.conf \
+			-t "$units/usb-signaller-$mode-mode.service.d/"
+	done
+}
+
+sha512sums="
+1776dd65bb24a568d29cf242efb863fd75ee2415e019cf6daac496e45977e068810fc9a2379c7584593376b509ac0bafbf329bae87db054f6e6f08cc86b673a5  deviceinfo
+fd9ca8d1ffcb989f40e6ac998788c78e700d9b1560a25fda15c7f3d6fc429a2f23943eaa60f9373926e802e9589e1a506b60f7bab105834390e490dd0f127ee8  kernel-cmdline.conf
+969c6b52bca4cefe5c2fc6347542fe5f5269883f11d454b5e07c504a628de3c84d5deddf2f78009d081fca376c5c1173bb263778259599bd698a8934cc3da4b3  modules-initfs
+5355a8a3ce6474e5a654fbd5575c1415e24f90fa639c95419df485dbf2215a445f5734ef4194ad1a6c1daf2d5341db7bafcb47d481ce41043e0a980b4cce9b3a  30-pdx213-gpu.files
+eed96e4cd2556b0e2493552f3116789dab60f3da5c9f7765b1fc9e795a996cc18172664def6c89cd067a8f58f94f7a7f0ca25ec3cc29815b49eab531cf1e7527  10-pdx213-splash.sh
+c8c4eda5432b0d04206c02ab19038f9eb8ec8badf0f576f7a28bf416db33e6680c1dd16d3d5635d13988b8b10b917a856aac49f608fcfbb12c45b6fa60b959e2  30-pdx213-plymouth.sh
+1ce2f13b3fef755982c909cf7a6fc25d4336b5791c213d884ea5859da945abd824a96cbd1bfd31ab9399f5930b1b881779ec26f42ab9921910ccfea406f8ad5e  pdx213.plymouth
+8f1b59fea311b27af30c7c5adb77a331edd3543136ec510e430d6da529e36d709d3c7ccea34f8b6f0bf00449fed93e379175a8d7ea76a865e55230e79bc72321  pdx213.script
+cfc8057f9d6801532e25395d778a5c58374ba7ffbf9f9ada732488a6679b42e6649195cbb6d1ceee7974a7e15f44769db7df6d91c6dbe6a5e69a4fc064b20975  30-pdx213-greeter.conf
+db83c5a9c0abe9ac540e99717b252f087706de0397d037a812914a75f832ab5d43cc5aaa3d00bd0d4d638c316ba4c766350e7b9ed182c847adbc433e065b6968  HiFi.conf
+4d4da305bee69774146fdd2bb49186f1a9d97ca354c6af53042c98e5a24be41dac243458833e6c4bb7b9658d2eb05ac5f136501608f54d87f7e638a27c45f803  Codec.conf
+6127a10a9ef4bca627a4dfb84a09f5e6f32cb81319dfe6fb57008201cb581b70c8511c0ab6e217898c1221383d834863283180bf8d0d13d200241be989830b61  VoiceCall.conf
+44ffc6c975644bf9b7585722b4f41595dcf73ceb33fae76dacab78067290e4be3167540da3bb7cc18a47f68eb2538d78509341c3b89019226c580b4011f3747f  Amplifier.conf
+d7a960181a983cff6386310f5d8aab70f9e23f8cdab7c1f61f92e024208009e395d9d038e510888ee77ed87b4e472fdf9ceecf9963498cfff1b3d06d04248b13  Earpiece.conf
+fa2ece68f9c9d87f662bd2998934cb2a207e513289ef5f25c79097103494edbb39f9501c307dddaa1cf00ab7065eeb3ef3c80bc115f08ef0c856afcd5e42684c  Enhanced.conf
+29b5a962637bd8fa1dbedf76acdc401302cdb2de4eb2f0f48ac3d67a3c944d397e0381b080e33cef3663bc63dd585dc639ed25179763d1948087db0e2b011b06  pdx213.conf
+e8cc82c822bd9677876ad9a67be566ac52ec3bd7f982c5b268e3f561ec2e74c18ed3c35e53a88565f14236ffeeee28752b467ac7c027cdb446ac82b7379acf45  pdx213-audio.sh
+6d89abd2eb3f6934d280921f91c5c182a294815fd129aed14f63e5bbbbd1f289e2784401cc5eb280e65729511328c1aac541cb5e63d9b45aaaf181174f81bfca  pdx213-audio.service
+36fa9dbe484facfd98bed933d0149b74d34bef49f61420b4b6fd2e7203ae60e0e5f0c7de2b91064a99efe80f12fc89799e2857bfdf61a420606d973a835c0170  pdx213-feedback.json
+12cb8322a78f5ac441657b551ca790a2a7149a92a255223d0b740c456df0385487889766e2d55743934d05850687c2bc2b60660a1a39e2de71f245e01a4ef459  pdx213-button.py
+c064c42b5632cbfeeb6792de913b567f6db1df3b7e605ea5e45ee34d38d7fed1c24a055562ce8d32230af5393568a9e92adf1b3734848c04cd2cdd100eaa92c1  pdx213-button.desktop
+105074ec653ff9d8452b1f51d52c5c1d8dd7544503ceac1301ed055117be2662af318af88be1bbca30ce771b77230680b5321b1aa1b8c56b9197694166fea726  pdx213-button-default.service
+04f582db027096df645522385e42911d939794fe280bf77feccbdb58c3d5222eeec7d46d3c88da2acff39d6d1189c9458e4da6ede19d02e9c575bed030a868a7  pdx213-sound.py
+f18a1f5e4b740b86b0b3c45e26b4899a99eaa5499773b38b329b9bb38786ea6fc66d78902019fc569835f53f90fb832d8ffde6b5bec359e082a752cec19e6920  pdx213-sound.desktop
+b57745e908571b5a55e6eabaa0029c1d4a6a63eff890ab5ce591235b3a30a18cf2ba560d56c4d480ecdc8b6d6df028acdf832d6f9155f61b535d12543978ce35  pdx213-firmware.sh
+c72030107af9c4982204364ccfbb57049a42f7800f3f9a3adf8834f0acecab680b1e939a09ab8bfc87202d6e217e9a5e8cb26319533207be1fce3f25abc9cae2  20-pdx213-rmtfs.conf
+fbd8b71ab2aaf17bd43735225a00bc94603147aa5a0873abda2142bf4299a70a2cc2d76bc2e468fe4f12055cc1c8d8e930cd4051b3a1a1fac04865a50453d78c  20-pdx213.conf
+63df8b23017e37c50969c78dcfb96cdf2725e20bc5b160e8918844b3bbf2b6f9a164c15ba6d352e79dfe6832ef704ec4507433a4204b0c4ff4ea77d6aef629e4  75-pdx213-fastrpc.rules
+6d864e006c01d581fb10f345eb71b88641a2641a1453ae6d654bd0a3131530d6fbcdb6a3aaae9141e17e2917b79284e635e7143a21605bddf14ea8bc4027c662  20-pdx213-sensors.conf
+2e8e24b2ec2fbc2ea0ed05d884086b60e0099954072150a8f92aff9937aa3b87c7f0e89e6363fe2252fbeb01f9c118bd77e1e1509a0e49b508a5edc466534873  pdx213-sensors.sh
+5bdfd6518828b57164e753458401e986a02c57f40b61ec6f805abf95e3d703a62a3b29578da5f2de3675383fe23a001e0c14ff6cf20e5ff36b0e31977657caf1  30-pdx213.conf
+3b19c019b4f6d8e938289203ad7e8e8400092388eca500ac17622725a9a58351b8e1d36c5459c6d2c76392be63ae0d829027495591b4976a20e8195501f60aaf  pdx213-usb-serial.sh
+a9a3951f77ed48741583fa3a38204b9c0ea2bd8a62ce4f5d8e6677d277e68e14d80f332414b3b4062277893806cd672e64b4b095d4973043f2664c27af850b50  30-pdx213-console.conf
+894507816e7b3c3b88e0ba83b17c89cc18689fd4c514a7b515d5924404c5ab7a114157c35ae29123498447b0286d9d94904af8801bd7d18ba6801ccdf8657089  30-pdx213-usb.conf
+2e2f4f3f827a97839635789208462a81c195bb87aa0435a510a94b9725a4b6a2d5c9e0675a475e4973353f6bce1766b3538e3c384673e825f18c3e88a728893d  20-pdx213-display.sh
+13452a2efea0d27aa03f4793f7390894a519c81846261e3d59f40c04763008c6b2fee829202c6faf157220e01be5f28a60bd54d6629df2f9a6bf8bfb6fc21571  pdx213-check.sh
+2d3d8d04d1859223cba0dd1c9181c79e6266a3433ae17d9c093e2a4e8bab84dbf2d65caf38a043446e663965644e1efe523d57a7bdd50c26641e8b456d8d63e6  30-pdx213-journal.conf
+"

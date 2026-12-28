@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: GPL-2.0-only
+
+/ {
+	gpio-keys {
+		pinctrl-0 = <&vol_down_n &side_key_n>;
+
+		key-programmable {
+			label = "Xperia side button";
+			linux,code = <KEY_PROG1>;
+			gpios = <&tlmm 85 GPIO_ACTIVE_LOW>;
+			debounce-interval = <15>;
+		};
+	};
+};
+
+&spmi_bus {
+	pmic@PM7250B_SID1 {
+		vibrator@5300 {
+			compatible = "qcom,pm7250b-vib", "qcom,pmi632-vib";
+			reg = <0x5300>;
+		};
+	};
+};
+
+&i2c0 {
+	status = "okay";
+
+	/* Lena's NXP controller uses NCI over I2C. Leave the eSE SPI bus alone. */
+	nfc@28 {
+		compatible = "nxp,nxp-nci-i2c";
+		reg = <0x28>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <9 IRQ_TYPE_EDGE_RISING>;
+		enable-gpios = <&tlmm 6 GPIO_ACTIVE_HIGH>;
+		firmware-gpios = <&tlmm 8 GPIO_ACTIVE_HIGH>;
+		pinctrl-0 = <&nfc_default>;
+		pinctrl-names = "default";
+	};
+};
+
+&tlmm {
+	side_key_n: side-key-state {
+		pins = "gpio85";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+		input-enable;
+	};
+
+	nfc_default: nfc-default-state {
+		control-pins {
+			pins = "gpio6", "gpio8";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+
+		input-pins {
+			pins = "gpio7", "gpio9";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-down;
+			input-enable;
+		};
+	};
+};

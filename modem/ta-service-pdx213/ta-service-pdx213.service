@@ -1,0 +1,23 @@
+[Unit]
+Description=Sony Xperia 10 III read-only modem TA service
+After=systemd-udev-trigger.service
+StartLimitIntervalSec=60
+StartLimitBurst=15
+
+[Service]
+ExecStartPre=/usr/bin/test -b /dev/disk/by-partlabel/TA
+ExecStart=/usr/bin/ta-service /dev/disk/by-partlabel/TA
+# The upstream select loop can exit successfully after a transport error.
+Restart=always
+RestartSec=3
+DevicePolicy=closed
+DeviceAllow=/dev/disk/by-partlabel/TA r
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_QIPCRTR
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

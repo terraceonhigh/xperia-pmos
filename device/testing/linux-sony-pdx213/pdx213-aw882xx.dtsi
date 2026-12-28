@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Include only for handsets with the mono AW882xx at 0x34. Sony's DTBO
+ * also describes FS1958 at 0x35 sharing reset. An absent codec would
+ * prevent the entire sound card from registering.
+ */
+&i2c10 {
+	status = "okay";
+	clock-frequency = <400000>;
+
+	amp: amplifier@34 {
+		compatible = "awinic,aw882xx_smartpa";
+		reg = <0x34>;
+		#sound-dai-cells = <0>;
+		reset-gpios = <&tlmm 86 GPIO_ACTIVE_HIGH>;
+		irq-gpios = <&tlmm 60 GPIO_ACTIVE_LOW>;
+		monitor-flag = <1>;
+		monitor-timer-val = <3000>;
+		aw-cali-mode = "aw_misc";
+		pinctrl-names = "aw_reset_low", "aw_reset_high", "aw_irq_active";
+		pinctrl-0 = <&amp_reset_low>;
+		pinctrl-1 = <&amp_reset_high>;
+		pinctrl-2 = <&amp_irq>;
+	};
+};
+
+&tlmm {
+	amp_reset_low: amp-reset-low-state {
+		pins = "gpio86";
+		function = "gpio";
+		bias-disable;
+		output-low;
+	};
+
+	amp_reset_high: amp-reset-high-state {
+		pins = "gpio86";
+		function = "gpio";
+		bias-disable;
+		output-high;
+	};
+
+	amp_irq: amp-irq-state {
+		pins = "gpio60";
+		function = "gpio";
+		input-enable;
+		bias-pull-up;
+	};
+
+	pri_mi2s: pri-mi2s-state {
+		pins = "gpio88", "gpio89", "gpio90";
+		function = "mi2s_0";
+		drive-strength = <8>;
+		bias-disable;
+	};
+};
+
+/* Q6 routing associates one backend with each session. Keep the WCD on
+ * MultiMedia1 and give the loudspeaker its own playback session.
+ */
+&q6asmdai {
+	dai@2 {
+		reg = <MSM_FRONTEND_DAI_MULTIMEDIA3>;
+		direction = <Q6ASM_DAI_RX>;
+	};
+};
+
+&q6afedai {
+	dai@10 {
+		reg = <PRIMARY_MI2S_RX>;
+		/* Sony uses RX mask 0x1. Mainline takes the SD line index. */
+		qcom,sd-lines = <0>;
+	};
+};
+
+&sound {
+	pinctrl-0 = <&pri_mi2s>;
+	pinctrl-names = "default";
+
+	mm3-dai-link {
+		status = "okay";
+	};
+
+	speaker-dai-link {
+		link-name = "Speaker Playback";
+		cpu {
+			sound-dai = <&q6afedai PRIMARY_MI2S_RX>;
+		};
+		platform {
+			sound-dai = <&q6routing>;
+		};
+		codec {
+			sound-dai = <&amp>;
+		};
+	};
+};

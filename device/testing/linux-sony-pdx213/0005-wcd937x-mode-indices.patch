@@ -1,0 +1,20 @@
+The ALSA control passes its index directly to wcd937x_rx_hph_mode_put().
+Keep the reset entry used by alsa-ucm-conf at zero and use the actual
+wcd_clsh_mode values for every selectable mode. The extra entry in 7.4
+made CLS_H_ULP select CLS_AB_HIFI on this codec.
+
+--- a/sound/soc/codecs/wcd937x.c
++++ b/sound/soc/codecs/wcd937x.c
+@@ -1369,4 +1369,10 @@
+ static const char * const rx_hph_mode_mux_text[] = {
+-	"CLS_H_NORMAL", "CLS_H_INVALID", "CLS_H_HIFI", "CLS_H_LP", "CLS_AB",
+-	"CLS_H_LOHIFI", "CLS_H_ULP", "CLS_AB_LP", "CLS_AB_HIFI",
++	[CLS_H_NORMAL] = "CLS_H_INVALID",
++	[CLS_H_HIFI] = "CLS_H_HIFI",
++	[CLS_H_LP] = "CLS_H_LP",
++	[CLS_AB] = "CLS_AB",
++	[CLS_H_LOHIFI] = "CLS_H_LOHIFI",
++	[CLS_H_ULP] = "CLS_H_ULP",
++	[CLS_AB_HIFI] = "CLS_AB_HIFI",
++	[CLS_AB_LP] = "CLS_AB_LP",
+ };

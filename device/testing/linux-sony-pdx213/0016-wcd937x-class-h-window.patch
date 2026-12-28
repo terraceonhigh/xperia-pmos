@@ -1,0 +1,25 @@
+ASoC: wcd937x: program the Class H receive port window
+
+On Lena the SoundWire master uses columns 3 through 6 for Class H.
+With a SIMPLE port the SoundWire core skips HCtrl and the WCD9370
+keeps 0x0f even while the master reads 0x63. Use the existing board
+timings for RX DP2. Leave the shared TX port descriptors unchanged.
+
+--- a/sound/soc/codecs/wcd937x-sdw.c
++++ b/sound/soc/codecs/wcd937x-sdw.c
+@@ -1045,6 +1045,14 @@
+ 	} else {
++		struct sdw_dpn_prop *rx_ports;
++
++		rx_ports = devm_kmemdup(dev, wcd937x_dpn_prop,
++					sizeof(wcd937x_dpn_prop), GFP_KERNEL);
++		if (!rx_ports)
++			return -ENOMEM;
++
++		rx_ports[WCD937X_CLSH_PORT - 1].type = SDW_DPN_FULL;
+ 		pdev->prop.sink_ports = GENMASK(WCD937X_MAX_SWR_PORTS - 1, 0);
+-		pdev->prop.sink_dpn_prop = wcd937x_dpn_prop;
++		pdev->prop.sink_dpn_prop = rx_ports;
+ 		wcd->ch_info = &wcd937x_sdw_rx_ch_info[0];
+ 
+ 		for (i = 0; i < master_ch_mask_size; i++)

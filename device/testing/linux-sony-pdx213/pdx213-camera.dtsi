@@ -1,0 +1,309 @@
+// SPDX-License-Identifier: BSD-3-Clause
+#include <dt-bindings/media/video-interfaces.h>
+
+/ {
+	/* Lena switches all camera rails together through the WL2864C enable.
+	 * Only this parent owns the GPIO. OV8856 names each rail separately.
+	 */
+	cam_power: regulator-camera {
+		compatible = "regulator-fixed";
+		regulator-name = "wl2864c-reg";
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam_enable_default>;
+		gpio = <&tlmm 58 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
+	cam_vio: regulator-camera-vio {
+		compatible = "regulator-fixed";
+		regulator-name = "cam_vio";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		vin-supply = <&cam_power>;
+	};
+
+	cam_vana: regulator-camera-vana {
+		compatible = "regulator-fixed";
+		regulator-name = "cam_vana";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		vin-supply = <&cam_power>;
+	};
+
+	cam_vdig: regulator-camera-vdig {
+		compatible = "regulator-fixed";
+		regulator-name = "cam_vdig";
+		regulator-min-microvolt = <1200000>;
+		regulator-max-microvolt = <1200000>;
+		vin-supply = <&cam_power>;
+	};
+};
+
+&camss {
+	vdd-csiphy0-0p9-supply = <&pm6350_l18>;
+	vdd-csiphy0-1p25-supply = <&pm6350_l22>;
+	vdd-csiphy1-0p9-supply = <&pm6350_l18>;
+	vdd-csiphy1-1p25-supply = <&pm6350_l22>;
+	vdd-csiphy2-0p9-supply = <&pm6350_l18>;
+	vdd-csiphy2-1p25-supply = <&pm6350_l22>;
+	vdd-csiphy3-0p9-supply = <&pm6350_l18>;
+	vdd-csiphy3-1p25-supply = <&pm6350_l22>;
+	status = "okay";
+
+	/* With integrated PHYs, CAMSS numbers data lanes from zero.
+	 * Sensor endpoints number them from one, reserving zero for clock.
+	 */
+	ports {
+		port@0 {
+			csiphy0_in: endpoint {
+				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
+				data-lanes = <0 1 2 3>;
+				remote-endpoint = <&wide_out>;
+			};
+		};
+
+		port@1 {
+			csiphy1_in: endpoint {
+				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
+				data-lanes = <0 1 2 3>;
+				remote-endpoint = <&ultrawide_out>;
+			};
+		};
+
+		port@2 {
+			csiphy2_in: endpoint {
+				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
+				data-lanes = <0 1 2 3>;
+				remote-endpoint = <&telephoto_out>;
+			};
+		};
+
+		port@3 {
+			csiphy3_in: endpoint {
+				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
+				data-lanes = <0 1 2 3>;
+				remote-endpoint = <&front_out>;
+			};
+		};
+	};
+};
+
+&cci0 {
+	status = "okay";
+};
+
+&cci0_i2c0 {
+	clock-frequency = <400000>;
+
+	camera@1a {
+		compatible = "sony,imx486";
+		reg = <0x1a>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam0_default>;
+		clocks = <&camcc CAMCC_MCLK0_CLK>;
+		clock-names = "xvclk";
+		assigned-clocks = <&camcc CAMCC_MCLK0_CLK>;
+		assigned-clock-rates = <24000000>;
+		reset-gpios = <&tlmm 34 GPIO_ACTIVE_LOW>;
+		vdd-supply = <&cam_power>;
+		firmware-name = "qcom/sm6350/sony/pdx213/imx486_wide.bin";
+		orientation = <1>;
+		rotation = <270>;
+
+		port {
+			wide_out: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <510000000>;
+				remote-endpoint = <&csiphy0_in>;
+			};
+		};
+	};
+};
+
+&cci0_i2c1 {
+	clock-frequency = <400000>;
+
+	camera@2d {
+		compatible = "samsung,s5k4h7";
+		reg = <0x2d>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam1_default>;
+		clocks = <&camcc CAMCC_MCLK1_CLK>;
+		clock-names = "xvclk";
+		assigned-clocks = <&camcc CAMCC_MCLK1_CLK>;
+		assigned-clock-rates = <24000000>;
+		reset-gpios = <&tlmm 35 GPIO_ACTIVE_LOW>;
+		vdd-supply = <&cam_power>;
+		firmware-name = "qcom/sm6350/sony/pdx213/s5k4h7_ultrawide.bin";
+		orientation = <1>;
+		rotation = <270>;
+
+		port {
+			ultrawide_out: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <362000000>;
+				remote-endpoint = <&csiphy1_in>;
+			};
+		};
+	};
+};
+
+&cci1 {
+	pinctrl-0 = <&cci2_default &cci3_default>;
+	pinctrl-1 = <&cci2_sleep &cci3_sleep>;
+	status = "okay";
+
+	/* Sony uses the second master of CCI1 for the front camera. */
+	cci1_i2c1: i2c-bus@1 {
+		reg = <1>;
+		clock-frequency = <400000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+	};
+};
+
+&cci1_i2c0 {
+	clock-frequency = <400000>;
+
+	camera@36 {
+		compatible = "ovti,ov8856";
+		reg = <0x36>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam2_default>;
+		clocks = <&camcc CAMCC_MCLK2_CLK>;
+		clock-names = "xvclk";
+		assigned-clocks = <&camcc CAMCC_MCLK2_CLK>;
+		assigned-clock-rates = <24000000>;
+		reset-gpios = <&tlmm 36 GPIO_ACTIVE_LOW>;
+		dovdd-supply = <&cam_vio>;
+		avdd-supply = <&cam_vana>;
+		dvdd-supply = <&cam_vdig>;
+		orientation = <1>;
+		rotation = <270>;
+
+		port {
+			telephoto_out: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <360000000>;
+				remote-endpoint = <&csiphy2_in>;
+			};
+		};
+	};
+};
+
+&cci1_i2c1 {
+	camera@10 {
+		compatible = "samsung,s5k4h7";
+		reg = <0x10>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&cam3_default>;
+		clocks = <&camcc CAMCC_MCLK3_CLK>;
+		clock-names = "xvclk";
+		assigned-clocks = <&camcc CAMCC_MCLK3_CLK>;
+		assigned-clock-rates = <24000000>;
+		reset-gpios = <&tlmm 37 GPIO_ACTIVE_LOW>;
+		vdd-supply = <&cam_power>;
+		firmware-name = "qcom/sm6350/sony/pdx213/s5k4h7_front.bin";
+		orientation = <0>;
+		rotation = <90>;
+
+		port {
+			front_out: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <362000000>;
+				remote-endpoint = <&csiphy3_in>;
+			};
+		};
+	};
+};
+
+&tlmm {
+	cci3_default: cci3-default-state {
+		pins = "gpio2", "gpio3";
+		function = "cci_i2c";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+
+	cci3_sleep: cci3-sleep-state {
+		pins = "gpio2", "gpio3";
+		function = "cci_i2c";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+
+	cam_enable_default: cam-enable-default-state {
+		pins = "gpio58";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
+
+	cam0_default: cam0-default-state {
+		mclk-pins {
+			pins = "gpio29";
+			function = "cam_mclk0";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		reset-pins {
+			pins = "gpio34";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	cam1_default: cam1-default-state {
+		mclk-pins {
+			pins = "gpio30";
+			function = "cam_mclk1";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		reset-pins {
+			pins = "gpio35";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	cam2_default: cam2-default-state {
+		mclk-pins {
+			pins = "gpio31";
+			function = "cam_mclk2";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		reset-pins {
+			pins = "gpio36";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	cam3_default: cam3-default-state {
+		mclk-pins {
+			pins = "gpio32";
+			function = "cam_mclk3";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		reset-pins {
+			pins = "gpio37";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+			output-low;
+		};
+	};
+};

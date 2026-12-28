@@ -1,0 +1,145 @@
+mmc: manage the Xperia 10 III board A shared microSD and UIM2 tray
+
+Sony's 62.2.A kernel enables UIM2 detection when the tray is closed but
+no SD card attached. Gate the switch on both the DT property and the
+board revision. Wait for all discovery attempts before enabling it. An
+open tray, card-detect error or host shutdown must leave the switch low.
+
+Reference: sonyxperiadev/kernel-copyleft 2c66e38b25a5
+drivers/mmc/core/{core,slot-gpio}.c and drivers/misc/sony_ext_uim_ctrl.c
+
+--- a/drivers/mmc/core/slot-gpio.h
++++ b/drivers/mmc/core/slot-gpio.h
+@@ -10,5 +10,6 @@
+ struct mmc_host;
+ 
+ int mmc_gpio_alloc(struct mmc_host *host);
++void mmc_gpio_set_uim2(struct mmc_host *host, bool enable);
+ 
+ #endif
+--- a/drivers/mmc/core/slot-gpio.c
++++ b/drivers/mmc/core/slot-gpio.c
+@@ -7,16 +7,31 @@
+ 
+ #include <linux/err.h>
+ #include <linux/gpio/consumer.h>
++#include <linux/init.h>
+ #include <linux/interrupt.h>
+ #include <linux/jiffies.h>
+ #include <linux/mmc/host.h>
+ #include <linux/mmc/slot-gpio.h>
+ #include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/property.h>
+ #include <linux/slab.h>
+ 
+ #include "slot-gpio.h"
+ 
++/* Other Lena board revisions have different SIM routing. */
++static bool pdx213_board_a __ro_after_init;
++
++static int __init pdx213_board_id(char *id)
++{
++	pdx213_board_a = !strcmp(id, "A");
++	return 1;
++}
++__setup("pcb_board_id=", pdx213_board_id);
++
+ struct mmc_gpio {
++	struct gpio_desc *uim2;
++	struct mutex uim2_lock;
+ 	struct gpio_desc *ro_gpio;
+ 	struct gpio_desc *cd_gpio;
+ 	irq_handler_t cd_gpio_isr;
+@@ -26,14 +41,36 @@
+ 	int cd_irq;
+ };
+ 
++void mmc_gpio_set_uim2(struct mmc_host *host, bool enable)
++{
++	struct mmc_gpio *ctx = host->slot.handler_priv;
++
++	if (!ctx || !ctx->uim2)
++		return;
++
++	/* Serialize the post-scan decision with the threaded tray IRQ. */
++	mutex_lock(&ctx->uim2_lock);
++	enable = enable && host->slot.cd_irq >= 0 &&
++		 !delayed_work_pending(&host->detect) && mmc_gpio_get_cd(host) > 0;
++	gpiod_set_value_cansleep(ctx->uim2, enable);
++	mutex_unlock(&ctx->uim2_lock);
++}
++
+ static irqreturn_t mmc_gpio_cd_irqt(int irq, void *dev_id)
+ {
+ 	/* Schedule a card detection after a debounce timeout */
+ 	struct mmc_host *host = dev_id;
+ 	struct mmc_gpio *ctx = host->slot.handler_priv;
+ 
++	/* Keep a queued rescan and the gate change atomic to the old probe. */
++	if (ctx->uim2)
++		mutex_lock(&ctx->uim2_lock);
+ 	host->trigger_card_event = true;
+ 	mmc_detect_change(host, msecs_to_jiffies(ctx->cd_debounce_delay_ms));
++	if (ctx->uim2) {
++		gpiod_set_value_cansleep(ctx->uim2, 0);
++		mutex_unlock(&ctx->uim2_lock);
++	}
+ 
+ 	return IRQ_HANDLED;
+ }
+@@ -202,6 +239,18 @@
+ 	if (host->caps2 & MMC_CAP2_CD_ACTIVE_HIGH)
+ 		gpiod_toggle_active_low(desc);
+ 
++	if (pdx213_board_a &&
++	    device_property_present(host->parent, "sony,uim2-detect-gpios")) {
++		struct gpio_desc *uim2;
++
++		uim2 = devm_gpiod_get(host->parent, "sony,uim2-detect",
++				       GPIOD_OUT_LOW);
++		if (IS_ERR(uim2))
++			return PTR_ERR(uim2);
++		mutex_init(&ctx->uim2_lock);
++		ctx->uim2 = uim2;
++	}
++
+ 	ctx->cd_gpio = desc;
+ 
+ 	return 0;
+--- a/drivers/mmc/core/core.c
++++ b/drivers/mmc/core/core.c
+@@ -41,6 +41,7 @@
+ #include "bus.h"
+ #include "host.h"
+ #include "sdio_bus.h"
++#include "slot-gpio.h"
+ #include "pwrseq.h"
+ 
+ #include "mmc_ops.h"
+@@ -2292,6 +2293,7 @@
+ 	mmc_claim_host(host);
+ 	if (mmc_card_is_removable(host) && host->ops->get_cd &&
+ 			host->ops->get_cd(host) == 0) {
++		mmc_gpio_set_uim2(host, false);
+ 		mmc_power_off(host);
+ 		mmc_release_host(host);
+ 		goto out;
+@@ -2328,6 +2330,9 @@
+ 			break;
+ 	}
+ 
++	/* Hand an empty shared tray to the modem only after SD probing. */
++	mmc_gpio_set_uim2(host, !host->bus_ops && !mmc_card_sd_express(host));
++
+ 	/* A non-removable card should have been detected by now. */
+ 	if (!mmc_card_is_removable(host) && !host->bus_ops)
+ 		pr_info("%s: Failed to initialize a non-removable card",
+@@ -2375,6 +2380,7 @@
+ 
+ 	host->rescan_disable = 1;
+ 	cancel_delayed_work_sync(&host->detect);
++	mmc_gpio_set_uim2(host, false);
+ }
+ 
+ void mmc_stop_host(struct mmc_host *host)

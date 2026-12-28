@@ -1,0 +1,161 @@
+Input: pm8xxx-vibrator: program the full LDO voltage on Lena
+
+Linux 7.4 shifts the high voltage byte out of the mask, and ORs the
+low byte with the previous effect. Update both bytes together in 8 mV
+steps, as in Qualcomm's qpnp-vibrator-ldo driver. Limit this phone to
+the 3000000 uV setting from Sony's board description without overdrive.
+
+---
+diff --git a/drivers/input/misc/pm8xxx-vibrator.c b/drivers/input/misc/pm8xxx-vibrator.c
+--- a/drivers/input/misc/pm8xxx-vibrator.c
++++ b/drivers/input/misc/pm8xxx-vibrator.c
+@@ -11,9 +11,9 @@
+ #include <linux/regmap.h>
+ #include <linux/slab.h>
+ 
+-#define VIB_MAX_LEVEL_mV(vib)	(vib->drv2_addr ? 3544 : 3100)
+-#define VIB_MIN_LEVEL_mV(vib)	(vib->drv2_addr ? 1504 : 1200)
+-#define VIB_PER_STEP_mV(vib)	(vib->drv2_addr ? 8 : 100)
++#define VIB_MAX_LEVEL_mV(vib)	(vib->regs->ldo ? 3544 : 3100)
++#define VIB_MIN_LEVEL_mV(vib)	(vib->regs->ldo ? 1504 : 1200)
++#define VIB_PER_STEP_mV(vib)	(vib->regs->ldo ? 8 : 100)
+ #define VIB_MAX_LEVELS(vib) \
+ 	(VIB_MAX_LEVEL_mV(vib) - VIB_MIN_LEVEL_mV(vib) + VIB_PER_STEP_mV(vib))
+ 
+@@ -26,11 +26,8 @@
+ 	unsigned int drv_offset;
+ 	unsigned int drv_mask;
+ 	unsigned int drv_shift;
+-	unsigned int drv2_offset;
+-	unsigned int drv2_mask;
+-	unsigned int drv2_shift;
++	bool	     ldo;
+ 	unsigned int drv_en_manual_mask;
+-	bool	     drv_in_step;
+ };
+ 
+ static const struct pm8xxx_regs pm8058_regs = {
+@@ -38,7 +35,6 @@
+ 	.drv_mask = GENMASK(7, 3),
+ 	.drv_shift = 3,
+ 	.drv_en_manual_mask = 0xfc,
+-	.drv_in_step = true,
+ };
+ 
+ static struct pm8xxx_regs pm8916_regs = {
+@@ -48,7 +44,6 @@
+ 	.drv_mask = GENMASK(4, 0),
+ 	.drv_shift = 0,
+ 	.drv_en_manual_mask = 0,
+-	.drv_in_step = true,
+ };
+ 
+ static struct pm8xxx_regs pmi632_regs = {
+@@ -57,11 +52,8 @@
+ 	.drv_offset = 0x40,
+ 	.drv_mask = GENMASK(7, 0),
+ 	.drv_shift = 0,
+-	.drv2_offset = 0x41,
+-	.drv2_mask = GENMASK(3, 0),
+-	.drv2_shift = 8,
++	.ldo = true,
+ 	.drv_en_manual_mask = 0,
+-	.drv_in_step = false,
+ };
+ 
+ /**
+@@ -72,7 +64,7 @@
+  * @regs: registers' info
+  * @enable_addr: vibrator enable register
+  * @drv_addr: vibrator drive strength register
+- * @drv2_addr: vibrator drive strength upper byte register
++ * @ldo_steps: number of voltage steps above the minimum for this motor
+  * @speed: speed of vibration set from userland
+  * @active: state of vibrator
+  * @level: level of vibration to set in the chip
+@@ -85,7 +77,7 @@
+ 	const struct pm8xxx_regs *regs;
+ 	unsigned int enable_addr;
+ 	unsigned int drv_addr;
+-	unsigned int drv2_addr;
++	unsigned int ldo_steps;
+ 	int speed;
+ 	int level;
+ 	bool active;
+@@ -103,8 +95,21 @@
+ 	unsigned int val = vib->reg_vib_drv;
+ 	const struct pm8xxx_regs *regs = vib->regs;
+ 
+-	if (regs->drv_in_step)
+-		vib->level /= VIB_PER_STEP_mV(vib);
++	if (regs->ldo) {
++		/* Both VSET bytes must change together, including on repeated pulses. */
++		if (on) {
++			__le16 mv = cpu_to_le16(vib->level);
++
++			rc = regmap_bulk_write(vib->regmap, vib->drv_addr, &mv, sizeof(mv));
++			if (rc < 0)
++				return rc;
++		}
++
++		return regmap_update_bits(vib->regmap, vib->enable_addr,
++					  regs->enable_mask, on ? regs->enable_mask : 0);
++	}
++
++	vib->level /= VIB_PER_STEP_mV(vib);
+ 
+ 	if (on)
+ 		val |= (vib->level << regs->drv_shift) & regs->drv_mask;
+@@ -116,14 +121,6 @@
+ 		return rc;
+ 
+ 	vib->reg_vib_drv = val;
+-
+-	if (regs->drv2_mask) {
+-		val = vib->level << regs->drv2_shift;
+-		rc = regmap_write_bits(vib->regmap, vib->drv2_addr,
+-				regs->drv2_mask, on ? val : 0);
+-		if (rc < 0)
+-			return rc;
+-	}
+ 
+ 	if (regs->enable_mask)
+ 		rc = regmap_update_bits(vib->regmap, vib->enable_addr,
+@@ -153,7 +150,11 @@
+ 	if (vib->speed) {
+ 		vib->active = true;
+ 		vib->level = VIB_MIN_LEVEL_mV(vib);
+-		vib->level += mult_frac(VIB_MAX_LEVELS(vib), vib->speed, MAX_FF_SPEED);
++		if (vib->regs->ldo)
++			vib->level += VIB_PER_STEP_mV(vib) *
++				mult_frac(vib->ldo_steps, vib->speed, MAX_FF_SPEED);
++		else
++			vib->level += mult_frac(VIB_MAX_LEVELS(vib), vib->speed, MAX_FF_SPEED);
+ 	} else {
+ 		vib->active = false;
+ 		vib->level = VIB_MIN_LEVEL_mV(vib);
+@@ -229,7 +230,15 @@
+ 	regs = of_device_get_match_data(&pdev->dev);
+ 	vib->enable_addr = reg_base + regs->enable_offset;
+ 	vib->drv_addr = reg_base + regs->drv_offset;
+-	vib->drv2_addr = reg_base + regs->drv2_offset;
++	vib->regs = regs;
++	if (regs->ldo) {
++		unsigned int max_mv = VIB_MAX_LEVEL_mV(vib);
++
++		/* Sony specifies 3 V with no overdrive for the Lena motor. */
++		if (of_machine_is_compatible("sony,pdx213"))
++			max_mv = 3000;
++		vib->ldo_steps = (max_mv - VIB_MIN_LEVEL_mV(vib)) / VIB_PER_STEP_mV(vib);
++	}
+ 
+ 	/* operate in manual mode */
+ 	error = regmap_read(vib->regmap, vib->drv_addr, &val);
+@@ -241,7 +250,6 @@
+ 	if (error < 0)
+ 		return error;
+ 
+-	vib->regs = regs;
+ 	vib->reg_vib_drv = val;
+ 
+ 	input_dev->name = "pm8xxx_vib_ffmemless";

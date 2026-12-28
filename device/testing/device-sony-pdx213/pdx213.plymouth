@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Nura on Xperia 10 III
+Description=Display the Nura logo on the first frame
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/pmos-spin
+ScriptFile=/usr/share/plymouth/themes/pdx213/pdx213.script

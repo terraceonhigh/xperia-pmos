@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Side Button
+Comment=Choose an app to open with the Xperia side button
+Exec=pdx213-button
+Icon=input-keyboard
+Categories=Settings;HardwareSettings;
+Keywords=Xperia;Key;Shortcut;Launcher;
+X-Purism-FormFactor=Mobile;

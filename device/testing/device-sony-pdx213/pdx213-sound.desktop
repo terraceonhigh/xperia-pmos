@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Enhanced Sound
+Comment=Choose stereo, reversed stereo or mono for the Xperia speakers
+Icon=audio-speakers-symbolic
+Exec=pdx213-sound
+Categories=Settings;Audio;
+X-Purism-FormFactor=Workstation;Mobile;

@@ -1,10 +1,22 @@
-# Large binaries live in the GitHub Release, not the repo
+# Private build inputs and generated images
 build/
 *.img
 *.ko
 *.mbn
 *.mdt
 *.b[0-9]*
+*.dtb
+*.tar
+*.tar.gz
+*.zip
+*.bin
+*.fsm
+*.sin
+*.apk
+*.sparse
+*.raw
+*.tar.xz
+__pycache__/
 
 .DS_Store
 .claude/

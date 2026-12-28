@@ -1,0 +1,22 @@
+arm64: dts: qcom: keep Sony's RMTFS guard pages on Lena
+
+The downstream shared-memory driver reserves an extra page on either
+side of the radio's memory. Keep the published range at 0xfe901000
+through 0xfeb80fff. Linux removes the two guards before assigning the
+region to the modem. Leave the client ID and VMID alone.
+
+--- a/arch/arm64/boot/dts/qcom/sm6350-sony-xperia-lena-pdx213.dts
++++ b/arch/arm64/boot/dts/qcom/sm6350-sony-xperia-lena-pdx213.dts
+@@ -187,9 +187,10 @@
+-		rmtfs@fe901000 {
++		rmtfs@fe900000 {
+ 			compatible = "qcom,rmtfs-mem";
+-			reg = <0x0 0xfe901000 0x0 0x280000>;
++			reg = <0x0 0xfe900000 0x0 0x282000>;
+ 			no-map;
+ 
++			qcom,use-guard-pages;
+ 			qcom,client-id = <1>;
+ 			qcom,vmid = <QCOM_SCM_VMID_MSS_MSA>;
+ 		};
+ 	};

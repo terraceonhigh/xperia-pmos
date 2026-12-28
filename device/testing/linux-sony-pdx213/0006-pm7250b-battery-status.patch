@@ -1,0 +1,89 @@
+Report the real charger state and propagate its changes to the battery.
+Keep the original current and voltage limits. The ADC already reports the
+input in microvolts. Do not expose an empty learned-capacity slot as 0 Ah.
+
+--- a/arch/arm64/boot/dts/qcom/sm6350-sony-xperia-lena-pdx213.dts
++++ b/arch/arm64/boot/dts/qcom/sm6350-sony-xperia-lena-pdx213.dts
+@@ -600,6 +600,7 @@
+ };
+ 
+ &pm7250b_qgauge {
++	power-supplies = <&pm7250b_charger>;
+ 	monitored-battery = <&battery>;
+ 
+ 	io-channels = <&bat_therm_sensor>,
+--- a/drivers/power/supply/qcom_qg.c
++++ b/drivers/power/supply/qcom_qg.c
+@@ -93,6 +93,13 @@
+ 	if (ret) {
+ 		dev_err(chip->dev, "Failed to get current voltage: %d\n", ret);
+ 		return ret;
++	}
++
++	/* The averaging window may still contain the reset value at boot. */
++	if (voltage_now <= 0 || voltage_now > 5000000) {
++		ret = qcom_qg_get_voltage(chip, QG_LAST_ADC_V_DATA0_REG, &voltage_now);
++		if (ret)
++			return ret;
+ 	}
+ 
+ 	if (voltage_now <= voltage_min)
+@@ -131,8 +138,8 @@
+ 
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_STATUS:
+-		val->intval = POWER_SUPPLY_STATUS_UNKNOWN;
+-		break;
++		/* The gauge has no charger state machine. Ask its SMB5 supplier. */
++		return power_supply_get_property_from_supplier(psy, psp, val);
+ 	case POWER_SUPPLY_PROP_TECHNOLOGY:
+ 		val->intval = POWER_SUPPLY_TECHNOLOGY_LION;
+ 		break;
+@@ -175,10 +182,13 @@
+ 		val->intval = chip->batt_info->charge_full_design_uah;
+ 		break;
+ 	case POWER_SUPPLY_PROP_CHARGE_FULL:
++		val->intval = 0;
+ 		ret = nvmem_device_read(chip->sdam,
+ 				QG_SDAM_LEARNED_CAPACITY_OFFSET, 2, &val->intval);
+ 		if (ret < 0)
+ 			return ret;
++		if (!val->intval || val->intval == 0xffff)
++			return -ENODATA;
+ 		val->intval *= 1000; /* mAh to uAh */
+ 		break;
+ 	case POWER_SUPPLY_PROP_CAPACITY:
+@@ -206,6 +216,7 @@
+ 	.properties = qcom_qg_props,
+ 	.num_properties = ARRAY_SIZE(qcom_qg_props),
+ 	.get_property = qcom_qg_get_property,
++	.external_power_changed = power_supply_changed,
+ };
+ 
+ static int qcom_qg_probe(struct platform_device *pdev)
+--- a/drivers/power/supply/qcom_smbx.c
++++ b/drivers/power/supply/qcom_smbx.c
+@@ -661,7 +661,6 @@
+ 			     union power_supply_propval *val)
+ {
+ 	struct smb_chip *chip = power_supply_get_drvdata(psy);
+-	int ret;
+ 
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_MANUFACTURER:
+@@ -675,13 +674,8 @@
+ 	case POWER_SUPPLY_PROP_CURRENT_NOW:
+ 		return smb_get_current_now(chip, &val->intval);
+ 	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
+-		ret = smb_get_iio_chan(chip, chip->usb_in_v_chan,
+-					 &val->intval);
+-		if (!ret) {
+-			if (chip->gen == SMB5)
+-				val->intval *= 16;
+-		}
+-		return ret;
++		/* ADC5_USB_IN_V_16 already reports the scaled input in uV. */
++		return smb_get_iio_chan(chip, chip->usb_in_v_chan, &val->intval);
+ 	case POWER_SUPPLY_PROP_ONLINE:
+ 		return smb_get_prop_usb_online(chip, &val->intval);
+ 	case POWER_SUPPLY_PROP_STATUS:

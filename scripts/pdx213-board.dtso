@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/dts-v1/;
+/plugin/;
+
+/ {
+	model = "Sony Xperia 10 III";
+	compatible = "sony,pdx213", "qcom,sm6350";
+	qcom,msm-id = <434 0x10000>, <459 0x10000>;
+	qcom,board-id = <0x1000b 0>;
+
+	// Qualcomm's libufdt needs an external fixup even for a root fragment.
+	fragment@0 {
+		target = <&pdx213_root>;
+		__overlay__ {
+			qcom,board-id = <0x1000b 0>;
+			model = "Sony Xperia 10 III (XQ-BT52)";
+			chassis-type = "handset";
+		};
+	};
+};

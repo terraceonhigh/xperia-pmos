@@ -1,0 +1,10 @@
+[Unit]
+Description=Set Camera as the initial Xperia side button shortcut
+PartOf=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/pdx213-button --apply-default
+
+[Install]
+WantedBy=graphical-session.target

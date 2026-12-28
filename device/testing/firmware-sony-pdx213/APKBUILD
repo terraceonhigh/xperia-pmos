@@ -1,0 +1,36 @@
+# Private input prepared locally from Sony Open Devices Lena v4a.
+maintainer="terrace <terraceonhigh@gmail.com>"
+pkgname=firmware-sony-pdx213
+pkgver=20261226
+pkgrel=1
+pkgdesc="Sony Xperia 10 III GPU, IPA, amplifier and camera firmware (Lena v4a)"
+url="https://opendevices.sony.net/file/download/software-binaries-for-aosp-android-13-0-kernel-4-19-lena-v4a"
+arch="aarch64"
+license="proprietary"
+options="!check !strip !archcheck !tracedeps textrels pmb:cross-native"
+makedepends="pil-squasher"
+source="$pkgname-$pkgver.tar"
+
+build() {
+	pil-squasher a615_zap.mbn a615_zap.mdt
+	pil-squasher ipa_fws.mbn lagoon_ipa_fws.mdt
+}
+
+package() {
+	local fw="$pkgdir/usr/lib/firmware"
+	local board="qcom/sm6350/sony/pdx213"
+
+	install -Dm644 a619_gmu.bin -t "$fw/qcom/"
+	install -Dm644 a615_zap.mbn ipa_fws.mbn -t "$fw/$board/"
+	install -Dm644 imx486_wide.bin s5k4h7_front.bin s5k4h7_ultrawide.bin -t "$fw/$board/"
+	install -Dm644 aw882xx_monitor.bin aw882xx_spk_reg.bin aw882xx_rcv_reg.bin \
+		-t "$fw/postmarketos/"
+
+	# Prefer the packaged Lena images in msm-firmware-loader's flat search path.
+	ln -s "../$board/a615_zap.mbn" "$fw/postmarketos/a615_zap.mbn"
+	ln -s "../$board/ipa_fws.mbn" "$fw/postmarketos/ipa_fws.mbn"
+}
+
+sha512sums="
+cad2dfb9c10b60d93f74bf57697d66b8ea0d7c743c2e6e51633745ffe82d042e674183631321bd335df65e1346fa3feaae7af1e03a39fb4fcb90c2b57830c13a  firmware-sony-pdx213-20261226.tar
+"
